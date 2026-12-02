@@ -4,6 +4,13 @@ What shipped, in plain words. This file did not exist until 2026-10-16: the entr
 v0.2.0 were written from the tags and release notes that already existed, so they are recorded
 after the fact rather than backdated to look contemporaneous.
 
+## Unreleased
+
+- The judge no longer raises when `llm_call` returns something that is not a string (`None`,
+  bytes, a dict, a list): it fails closed to `unrelated` with confidence `0.0`, like any other
+  unparseable output. A `confidence` that is `NaN`, infinite, a boolean or outside 0-1 becomes
+  `0.0`. Fixes #16, by @ctdpnh7nhz-alt in #19.
+
 ## v0.3.3 - 2026-11-21
 
 - `x = 5` was "found" in `x != 5`: the `!` was dropped, leaving the opposite claim. `!=` now

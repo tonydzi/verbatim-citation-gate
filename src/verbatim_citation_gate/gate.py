@@ -93,6 +93,7 @@ def normalize(text: str) -> str:
     text = text.translate(_HOMOGLYPHS)
     text = text.replace("⁄", "/")
     text = _SPACE_BEFORE_PERCENT.sub("%", text)
+    text = _SPACE_AROUND_NUMERIC_SEPARATOR.sub(r"\1", text)
     # ``!=`` is one operator; dropping ``!`` would leave ``=``, the opposite claim.
     text = text.replace("!=", "≠")
     return " ".join(_keep_quantitative(text).split())
@@ -100,6 +101,10 @@ def normalize(text: str) -> str:
 
 # ``28 %`` and ``28%`` state the same quantity; the space is house style.
 _SPACE_BEFORE_PERCENT = re.compile(r"(?<=\d)\s+%")
+
+# Require space on both sides so ``5 : 1`` matches ``5:1`` but ``Table 2: 5``
+# stays separate. Do not join across line breaks.
+_SPACE_AROUND_NUMERIC_SEPARATOR = re.compile(r"(?<=\d)[ \t]+([:/])[ \t]+(?=\d)")
 
 # Comparison operators change what a number claims (``risk < 5%`` is not
 # ``risk > 5%``), so they survive normalization as standalone tokens.

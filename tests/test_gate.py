@@ -437,7 +437,9 @@ def test_not_equal_is_not_equal():
         ("1/2 years", "Median follow-up was 5½ years."),
         ("2 of patients", "Response was seen in 1/2 of patients."),
         ("seen in 1", "Response was seen in 1/2 of patients."),
+        ("2 of patients", "Response was seen in 1 / 2 of patients."),
         ("The ratio was 5", "The ratio was 5:1 in favour of treatment."),
+        ("The ratio was 5", "The ratio was 5 : 1 in favour of treatment."),
         ("1 in favour", "The ratio was 5:1 in favour of treatment."),
         ("5 per token", "The error rate was 1e-5 per token."),
         ("1e", "The error rate was 1e-5 per token."),
@@ -472,6 +474,10 @@ def test_numeric_notation_rejects_changed_or_partial_quantity(
         ("CO2", "CO₂"),
         ("1/2 of patients", "½ of patients"),
         ("1/2 of patients", "1⁄2 of patients"),
+        ("ratio was 5:1", "The ratio was 5 : 1 overall."),
+        ("ratio was 5 : 1", "The ratio was 5:1 overall."),
+        ("1/2 of patients", "seen in 1 / 2 of patients"),
+        ("Table 2", "see Table 2: 5 rows"),
         ("10^-6 cells", "10⁻⁶ cells"),
         ("1e-5 per token", "1E−5 per token"),
     ],
@@ -495,3 +501,58 @@ def test_fabricated_numeric_quote_never_reaches_judge() -> None:
         )
         == "not_found"
     )
+
+
+@pytest.mark.parametrize(
+    "bad_output",
+    [
+        None,
+        123,
+        b'{"verdict":"supports"}',
+        {"verdict": "supports"},
+        ["x"],
+    ],
+)
+def test_judge_fails_closed_on_non_string_output(bad_output):
+    v = judge_support("c", "q", "s", lambda system, user: bad_output)
+    assert v == Verdict("judge output unparseable", "unrelated", 0.0)
+
+
+def test_audit_citation_fails_closed_on_non_string_output():
+    result = audit_citation(
+        "Body weight did not change.",
+        "veltranib-rct",
+        "Body weight was unchanged in both arms.",
+        DOCS,
+        llm_call=lambda system, user: ["x"],
+    )
+    assert result == "unrelated"
+
+
+@pytest.mark.parametrize(
+    "raw_json",
+    [
+        '{"verdict":"supports","confidence":NaN}',
+        '{"verdict":"supports","confidence":7}',
+        '{"verdict":"supports","confidence":-3}',
+        '{"verdict":"supports","confidence":Infinity}',
+        '{"verdict":"supports","confidence":true}',
+    ],
+)
+def test_judge_rejects_invalid_or_out_of_range_confidence(raw_json):
+    v = judge_support("c", "q", "s", lambda system, user: raw_json)
+    assert v.verdict == "supports"
+    assert v.confidence == 0.0
+
+
+@pytest.mark.parametrize(
+    "raw_json",
+    [
+        '{"verdict":"supports","confidence":0.7}',
+        '{"verdict":"supports","confidence":"0.7"}',
+    ],
+)
+def test_judge_accepts_valid_numeric_and_string_confidence(raw_json):
+    v = judge_support("c", "q", "s", lambda system, user: raw_json)
+    assert v.verdict == "supports"
+    assert v.confidence == 0.7
