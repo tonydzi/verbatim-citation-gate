@@ -27,6 +27,7 @@ your pipeline already speaks.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from typing import Callable
 
@@ -96,19 +97,29 @@ def _first_json_object(text: str):
 def _parse_verdict(text: str) -> Verdict:
     """Extract a Verdict from raw model text. Fails CLOSED.
 
-    Any parse failure — no JSON, missing fields, an out-of-vocabulary verdict —
-    is treated as *not support*, never retried into optimism.
+    Any parse failure — non-string output, no JSON, missing fields, or an
+    out-of-vocabulary verdict — is treated as *not support*, never retried
+    into optimism. Non-finite, boolean, or out-of-range confidence values
+    fall back to ``0.0``.
     """
-    data = _first_json_object(text or "")
+    if not isinstance(text, str):
+        return Verdict("judge output unparseable", "unrelated", 0.0)
+    data = _first_json_object(text)
     if data is None:
         return Verdict("judge output unparseable", "unrelated", 0.0)
     verdict = data.get("verdict")
     if verdict not in _VALID:
         return Verdict("judge verdict out of vocabulary", "unrelated", 0.0)
-    try:
-        confidence = float(data.get("confidence", 0.0))
-    except (ValueError, TypeError):
+    raw_confidence = data.get("confidence", 0.0)
+    if isinstance(raw_confidence, bool):
         confidence = 0.0
+    else:
+        try:
+            confidence = float(raw_confidence)
+        except (ValueError, TypeError):
+            confidence = 0.0
+        if not math.isfinite(confidence) or not (0.0 <= confidence <= 1.0):
+            confidence = 0.0
     return Verdict(str(data.get("reasoning", "")), verdict, confidence)
 
 

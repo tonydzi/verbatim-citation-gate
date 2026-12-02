@@ -4,6 +4,8 @@ The judge is exercised through a fake ``llm_call`` so the two-stage control
 flow — and the fail-closed behavior — is covered without an API key.
 """
 
+import pytest
+
 from verbatim_citation_gate import (
     Verdict,
     audit_citation,
@@ -421,3 +423,58 @@ def test_not_equal_is_not_equal():
     assert quote_gate("x != 5", "d", {"d": "x != 5"}) == "found"
     assert quote_gate("x ≠ 5", "d", {"d": "x != 5"}) == "found"
     assert quote_gate("x = 5", "d", {"d": "x ≠ 5"}) == "not_found"
+
+
+@pytest.mark.parametrize(
+    "bad_output",
+    [
+        None,
+        123,
+        b'{"verdict":"supports"}',
+        {"verdict": "supports"},
+        ["x"],
+    ],
+)
+def test_judge_fails_closed_on_non_string_output(bad_output):
+    v = judge_support("c", "q", "s", lambda system, user: bad_output)
+    assert v == Verdict("judge output unparseable", "unrelated", 0.0)
+
+
+def test_audit_citation_fails_closed_on_non_string_output():
+    result = audit_citation(
+        "Body weight did not change.",
+        "veltranib-rct",
+        "Body weight was unchanged in both arms.",
+        DOCS,
+        llm_call=lambda system, user: ["x"],
+    )
+    assert result == "unrelated"
+
+
+@pytest.mark.parametrize(
+    "raw_json",
+    [
+        '{"verdict":"supports","confidence":NaN}',
+        '{"verdict":"supports","confidence":7}',
+        '{"verdict":"supports","confidence":-3}',
+        '{"verdict":"supports","confidence":Infinity}',
+        '{"verdict":"supports","confidence":true}',
+    ],
+)
+def test_judge_rejects_invalid_or_out_of_range_confidence(raw_json):
+    v = judge_support("c", "q", "s", lambda system, user: raw_json)
+    assert v.verdict == "supports"
+    assert v.confidence == 0.0
+
+
+@pytest.mark.parametrize(
+    "raw_json",
+    [
+        '{"verdict":"supports","confidence":0.7}',
+        '{"verdict":"supports","confidence":"0.7"}',
+    ],
+)
+def test_judge_accepts_valid_numeric_and_string_confidence(raw_json):
+    v = judge_support("c", "q", "s", lambda system, user: raw_json)
+    assert v.verdict == "supports"
+    assert v.confidence == 0.7
