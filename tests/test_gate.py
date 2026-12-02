@@ -4,6 +4,8 @@ The judge is exercised through a fake ``llm_call`` so the two-stage control
 flow — and the fail-closed behavior — is covered without an API key.
 """
 
+import pytest
+
 from verbatim_citation_gate import (
     Verdict,
     audit_citation,
@@ -421,3 +423,75 @@ def test_not_equal_is_not_equal():
     assert quote_gate("x != 5", "d", {"d": "x != 5"}) == "found"
     assert quote_gate("x ≠ 5", "d", {"d": "x != 5"}) == "found"
     assert quote_gate("x = 5", "d", {"d": "x ≠ 5"}) == "not_found"
+
+
+# Quantitative notation must not manufacture a different number (#14).
+@pytest.mark.parametrize(
+    ("quote", "document"),
+    [
+        ("The culture grew to 106 cells per mL.", "The culture grew to 10⁶ cells per mL."),
+        ("grew to 10", "The culture grew to 10⁶ cells per mL."),
+        ("6 cells", "The culture grew to 10⁶ cells per mL."),
+        ("Median follow-up was 51", "Median follow-up was 5½ years."),
+        ("Median follow-up was 5", "Median follow-up was 5½ years."),
+        ("1/2 years", "Median follow-up was 5½ years."),
+        ("2 of patients", "Response was seen in 1/2 of patients."),
+        ("seen in 1", "Response was seen in 1/2 of patients."),
+        ("The ratio was 5", "The ratio was 5:1 in favour of treatment."),
+        ("1 in favour", "The ratio was 5:1 in favour of treatment."),
+        ("5 per token", "The error rate was 1e-5 per token."),
+        ("1e", "The error rate was 1e-5 per token."),
+        ("-5 per token", "The error rate was 1e-5 per token."),
+        ("+5 per token", "The error rate was 1e+5 per token."),
+        ("-6 cells", "The culture grew to 10⁻⁶ cells."),
+        ("+6 cells", "The culture grew to 10⁺⁶ cells."),
+        ("106 cells", "The culture grew to 10\u200b⁶ cells."),
+        ("51 years", "Median follow-up was 5\u00ad½ years."),
+        ("1", "Response was seen in ½ of patients."),
+        ("2 of patients", "Response was seen in ½ of patients."),
+        ("2 of patients", "Response was seen in 1⁄2 of patients."),
+    ],
+)
+def test_numeric_notation_rejects_changed_or_partial_quantity(
+    quote: str, document: str
+) -> None:
+    docs = {"a": document}
+    assert quote_gate(quote, "a", docs) == "not_found"
+    assert quote_gate(document, "a", docs) == "found"
+    assert span_gate("a", 0, len(document), docs, quote=quote) == "not_found"
+    assert span_gate("a", 0, len(document), docs, quote=document) == "found"
+    # The same normalization/boundary rule also governs cross-document lookup.
+    assert quote_gate(quote, "missing", docs) == "not_found"
+    assert quote_gate(document, "missing", docs) == "misattributed"
+
+
+@pytest.mark.parametrize(
+    ("quote", "document"),
+    [
+        ("25 m2", "25 m²"),
+        ("CO2", "CO₂"),
+        ("1/2 of patients", "½ of patients"),
+        ("1/2 of patients", "1⁄2 of patients"),
+        ("10^-6 cells", "10⁻⁶ cells"),
+        ("1e-5 per token", "1E−5 per token"),
+    ],
+)
+def test_numeric_typography_preserves_honest_quotes(quote: str, document: str) -> None:
+    assert quote_gate(quote, "a", {"a": document}) == "found"
+
+
+def test_partial_numeric_match_does_not_hide_a_later_complete_match() -> None:
+    docs = {"a": "The ratio was 5:1. The ratio was 5 in another trial."}
+    assert quote_gate("The ratio was 5", "a", docs) == "found"
+
+
+def test_fabricated_numeric_quote_never_reaches_judge() -> None:
+    def reject_call(system: str, user: str) -> str:
+        raise AssertionError("a fabricated quantity must not reach the judge")
+
+    assert (
+        audit_citation(
+            "106 cells", "a", "106 cells", {"a": "10⁶ cells"}, llm_call=reject_call
+        )
+        == "not_found"
+    )
