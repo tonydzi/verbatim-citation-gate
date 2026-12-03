@@ -75,38 +75,51 @@ class Verdict:
     confidence: float  # 0.0-1.0, the judge's own estimate
 
 
-def _first_json_object(text: str):
-    """First ``{...}`` in ``text`` that parses as a JSON object, else None.
+def _json_objects(text: str) -> list:
+    """Every top-level ``{...}`` in ``text`` that parses as a JSON object, in order.
 
     A greedy ``{.*}`` swallows everything between the first and the last brace,
-    so prose braces before or after the verdict made the whole parse fail.
+    so prose braces before or after the verdict made the whole parse fail. After
+    a hit the scan resumes past the end of that object, so objects nested inside
+    one verdict are not counted again.
     """
     decoder = json.JSONDecoder()
+    found = []
     pos = text.find("{")
     while pos != -1:
         try:
-            obj, _ = decoder.raw_decode(text, pos)
+            obj, end = decoder.raw_decode(text, pos)
         except ValueError:
-            obj = None
+            pos = text.find("{", pos + 1)
+            continue
         if isinstance(obj, dict):
-            return obj
-        pos = text.find("{", pos + 1)
-    return None
+            found.append(obj)
+            pos = text.find("{", end)
+        else:
+            pos = text.find("{", pos + 1)
+    return found
 
 
 def _parse_verdict(text: str) -> Verdict:
     """Extract a Verdict from raw model text. Fails CLOSED.
 
-    Any parse failure — non-string output, no JSON, missing fields, or an
-    out-of-vocabulary verdict — is treated as *not support*, never retried
-    into optimism. Non-finite, boolean, or out-of-range confidence values
+    Any parse failure — non-string output, no JSON, missing fields, an
+    out-of-vocabulary verdict, or several JSON objects that disagree on the
+    verdict — is treated as *not support*, never retried into optimism.
+    When several objects agree on the verdict, the last one is used. Non-finite, boolean, or out-of-range confidence values
     fall back to ``0.0``.
     """
     if not isinstance(text, str):
         return Verdict("judge output unparseable", "unrelated", 0.0)
-    data = _first_json_object(text)
-    if data is None:
+    objects = _json_objects(text)
+    if not objects:
         return Verdict("judge output unparseable", "unrelated", 0.0)
+    # Objects that carry a valid verdict. A model that restates the format or
+    # revises its answer produces several; only one answer may be trusted.
+    answers = [o for o in objects if o.get("verdict") in _VALID]
+    if len({o["verdict"] for o in answers}) > 1:
+        return Verdict("judge output ambiguous", "unrelated", 0.0)
+    data = answers[-1] if answers else objects[0]
     verdict = data.get("verdict")
     if verdict not in _VALID:
         return Verdict("judge verdict out of vocabulary", "unrelated", 0.0)

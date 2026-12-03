@@ -305,6 +305,44 @@ def test_parse_verdict_two_brace_blocks():
     assert _parse_verdict(raw).verdict == "supports"
 
 
+def test_parse_verdict_echoed_format_example_does_not_beat_the_answer():
+    raw = ('The required format is {"verdict": "supports", "confidence": 1.0}. '
+           'My verdict: {"reasoning": "source says the opposite", '
+           '"verdict": "contradicts", "confidence": 0.9}')
+    v = judge_support("c", "q", "s", lambda system, user: raw)
+    assert v.verdict == "unrelated"
+    assert v.confidence == 0.0
+
+
+def test_parse_verdict_revised_answer_conflicting_is_ambiguous():
+    raw = ('{"reasoning": "a", "verdict": "supports", "confidence": 0.6} '
+           'On reflection: {"reasoning": "b", "verdict": "unrelated", "confidence": 0.8}')
+    v = judge_support("c", "q", "s", lambda system, user: raw)
+    assert v.verdict == "unrelated"
+    assert v.confidence == 0.0
+    assert v.reasoning == "judge output ambiguous"
+
+
+def test_parse_verdict_two_agreeing_objects_use_the_last():
+    from verbatim_citation_gate.judge import _parse_verdict
+    raw = ('{"reasoning": "first", "verdict": "partial", "confidence": 0.4} then '
+           '{"reasoning": "final", "verdict": "partial", "confidence": 0.7}')
+    v = _parse_verdict(raw)
+    assert (v.verdict, v.reasoning, v.confidence) == ("partial", "final", 0.7)
+
+
+def test_parse_verdict_nested_object_is_not_a_second_answer():
+    from verbatim_citation_gate.judge import _parse_verdict
+    raw = '{"verdict": "supports", "confidence": 0.8, "meta": {"verdict": "contradicts"}}'
+    assert _parse_verdict(raw).verdict == "supports"
+
+
+def test_parse_verdict_unrelated_object_before_the_answer_is_skipped():
+    from verbatim_citation_gate.judge import _parse_verdict
+    raw = 'Context {"note": 1} answer {"verdict": "supports", "confidence": 0.5}'
+    assert _parse_verdict(raw).verdict == "supports"
+
+
 # --- regressions found by the breaker panel, 2026-11-06 (session Z69562) -----
 #
 # Each of these returned a false "found" (or raised) before the fix. A false
