@@ -106,8 +106,8 @@ def _parse_verdict(text: str) -> Verdict:
     Any parse failure — non-string output, no JSON, missing fields, an
     out-of-vocabulary verdict, or several JSON objects that disagree on the
     verdict — is treated as *not support*, never retried into optimism.
-    When several objects agree on the verdict, the last one is used. Non-finite, boolean, or out-of-range confidence values
-    fall back to ``0.0``.
+    When several objects agree on the verdict, the last one is used. Non-finite,
+    boolean, or out-of-range confidence values fall back to ``0.0``.
     """
     if not isinstance(text, str):
         return Verdict("judge output unparseable", "unrelated", 0.0)

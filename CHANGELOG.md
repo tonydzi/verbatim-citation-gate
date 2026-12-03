@@ -10,6 +10,14 @@ after the fact rather than backdated to look contemporaneous.
   bytes, a dict, a list): it fails closed to `unrelated` with confidence `0.0`, like any other
   unparseable output. A `confidence` that is `NaN`, infinite, a boolean or outside 0-1 becomes
   `0.0`. Fixes #16, by @ctdpnh7nhz-alt in #19.
+- A judge reply holding several JSON objects with a verdict is no longer decided by the first
+  one: objects that disagree fail closed to `unrelated` with confidence `0.0` (`judge output
+  ambiguous`), objects that agree use the last one, and an object without a verdict is skipped.
+  Fixes #15, by @amarjithkumar2007-wq in #20.
+- Quotes keep their quantity: `10⁶` no longer becomes `106`, `5½` no longer becomes `51 2`, and a
+  quote can no longer start or stop inside a fraction, ratio or signed exponent. Spacing around
+  `:` and `/` between digits (`5:1` and `5 : 1`) is absorbed, `Table 2: 5` is not. Fixes #14, by
+  @mikemikimike in #18.
 
 ## v0.3.3 - 2026-11-21
 
