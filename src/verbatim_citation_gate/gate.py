@@ -54,6 +54,12 @@ _HOMOGLYPHS = str.maketrans(
     }
 )
 
+# NFKC would glue an exponent or mixed fraction onto the preceding number:
+# ``10⁶`` -> ``106`` and ``5½`` -> ``51⁄2``. Make the numeric joins explicit
+# first. Superscripts after letters (``m²``, ``CO₂``) still fold as before.
+_NUMERIC_SUPERSCRIPT = re.compile(r"(?<=\d)[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+")
+_MIXED_FRACTION = re.compile(r"(?<=\d)([¼½¾⅐⅑⅒⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])")
+
 
 def normalize(text: str) -> str:
     """Case/typography/whitespace-insensitive form for verbatim matching.
@@ -61,8 +67,8 @@ def normalize(text: str) -> str:
     Applies Unicode compatibility normalization and case folding, folds
     visually identical glyphs onto ASCII, repairs line-break hyphenation, drops
     punctuation that does not carry meaning, and collapses runs of whitespace.
-    Percent signs and decimal points survive because ``25%`` and ``0.5`` are
-    load-bearing in the kind of quantitative claims citations usually support.
+    Numeric notation survives: a quote must not change or truncate a decimal,
+    exponent, fraction, ratio or percentage into a different quantity.
 
     The ordering matters. Hyphenation is repaired while the line breaks are
     still present; zero-width and soft-hyphen formatting characters are
@@ -70,18 +76,24 @@ def normalize(text: str) -> str:
     word and a space there would split it; and glyph folding runs after case
     folding so only lowercase mappings are needed.
     """
-    text = unicodedata.normalize("NFKC", text)
     # Format characters (soft hyphen, zero-width space/joiners, bidi marks) are
     # invisible *inside* words. Dropping them keeps the word whole; replacing
     # them with a space would break it in two. They go before the hyphenation
     # repair, so a zero-width space between ``-`` and the line break cannot
     # hide the break from it.
     text = "".join(char for char in text if unicodedata.category(char) != "Cf")
+    text = _NUMERIC_SUPERSCRIPT.sub(
+        lambda match: "^" + unicodedata.normalize("NFKC", match[0]), text
+    )
+    text = _MIXED_FRACTION.sub(r"+\1", text)
+    text = unicodedata.normalize("NFKC", text)
     text = _LINEBREAK_HYPHEN.sub("", text)
     text = text.casefold()
     text = unicodedata.normalize("NFKC", text)
     text = text.translate(_HOMOGLYPHS)
+    text = text.replace("⁄", "/")
     text = _SPACE_BEFORE_PERCENT.sub("%", text)
+    text = _SPACE_AROUND_NUMERIC_SEPARATOR.sub(r"\1", text)
     # ``!=`` is one operator; dropping ``!`` would leave ``=``, the opposite claim.
     text = text.replace("!=", "≠")
     return " ".join(_keep_quantitative(text).split())
@@ -89,6 +101,10 @@ def normalize(text: str) -> str:
 
 # ``28 %`` and ``28%`` state the same quantity; the space is house style.
 _SPACE_BEFORE_PERCENT = re.compile(r"(?<=\d)\s+%")
+
+# Require space on both sides so ``5 : 1`` matches ``5:1`` but ``Table 2: 5``
+# stays separate. Do not join across line breaks.
+_SPACE_AROUND_NUMERIC_SEPARATOR = re.compile(r"(?<=\d)[ \t]+([:/])[ \t]+(?=\d)")
 
 # Comparison operators change what a number claims (``risk < 5%`` is not
 # ``risk > 5%``), so they survive normalization as standalone tokens.
@@ -98,14 +114,24 @@ _OPERATORS = "<>≤≥=≠±"
 # digit. U+2212 is the true minus sign; the en dash is not, it marks ranges.
 _SIGNS = "-−+"
 
+# These connect numeric components rather than separating words. ``+`` also
+# keeps a mixed fraction (``5+1/2``) attached to its whole-number part.
+_NUMERIC_JOINS = ",/:^+"
+
+
+def _is_exponent_sign(text: str, i: int) -> bool:
+    """A sign after a numeric exponent marker belongs to that number."""
+    return i >= 2 and text[i - 1] in "e^" and text[i - 2].isdigit()
+
 
 def _keep_quantitative(text: str) -> str:
     """Map every character to itself or a space, keeping what a number needs.
 
     Letters, digits and marks are kept, as are ``.`` and ``%``. A comma is kept
-    only between two digits (``1,000``), and a sign only right before a digit
-    and not after a letter or digit (``-5%``, but ``covid-19`` and ``25-30``
-    still split). Operators are kept with a space on each side, so
+    only between two digits (``1,000``), as are fraction/ratio separators and
+    exponent markers. Signs survive before digits at the start of a number
+    or inside an exponent (``1e-5``); ``covid-19`` and ``25-30`` still split.
+    Operators are kept with a space on each side, so
     ``p=0.05`` and ``p = 0.05`` normalize alike. Everything else is a space.
     """
     out = []
@@ -113,13 +139,26 @@ def _keep_quantitative(text: str) -> str:
     for i, char in enumerate(text):
         if char in "%." or _is_word_char(char):
             out.append(char)
-        elif char == "," and 0 < i < last and text[i - 1].isdigit() and text[i + 1].isdigit():
+        elif (
+            char in _NUMERIC_JOINS
+            and 0 < i < last
+            and text[i - 1].isdigit()
+            and (
+                text[i + 1].isdigit()
+                or (
+                    char == "^"
+                    and text[i + 1] in _SIGNS
+                    and i + 2 <= last
+                    and text[i + 2].isdigit()
+                )
+            )
+        ):
             out.append(char)
         elif (
             char in _SIGNS
             and i < last
             and text[i + 1].isdigit()
-            and (i == 0 or not _is_word_char(text[i - 1]))
+            and (i == 0 or not _is_word_char(text[i - 1]) or _is_exponent_sign(text, i))
         ):
             out.append("-" if char in "-−" else "+")
         elif char in _OPERATORS:
@@ -175,12 +214,20 @@ def _is_boundary(text: str, i: int) -> bool:
         return False
     if left.isdigit() and right == "%":
         return False
-    # decimal point or thousands comma followed by a digit: ``28|.5``, ``1|,000``
-    if left.isdigit() and right in ".," and i + 1 < len(text) and text[i + 1].isdigit():
+    # A numeric join cannot end a quote halfway through the quantity. A caret
+    # may introduce a signed exponent (``10|^-6``).
+    if (
+        left.isdigit()
+        and right in "." + _NUMERIC_JOINS
+        and i + 1 < len(text)
+        and (text[i + 1].isdigit() or (right == "^" and text[i + 1] in _SIGNS))
+    ):
         return False
-    # digit after a decimal point, a thousands comma or a sign: ``.|5``,
-    # ``1,|000``, ``-|5``. A leading-dot decimal (``.5``) counts too.
-    if right.isdigit() and left in ".,-+":
+    # Neither the suffix after a join nor a signed exponent is a whole number.
+    # A leading-dot decimal (``.|5``) counts too.
+    if right.isdigit() and left in ".-" + _NUMERIC_JOINS:
+        return False
+    if right in "-+" and _is_exponent_sign(text, i):
         return False
     return True
 
