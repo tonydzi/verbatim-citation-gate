@@ -66,6 +66,9 @@ Respond with ONLY a JSON object of the form:
 {"reasoning": "<one or two sentences>", "verdict": "supports|partial|unrelated|contradicts", "confidence": <0.0-1.0>}"""
 
 _VALID = ("supports", "partial", "unrelated", "contradicts")
+# The verdict placeholder the prompt asks the model to fill in. A model that
+# echoes the format line back has not answered, so that object is not an answer.
+_FORMAT_ECHO = "|".join(_VALID)
 
 
 @dataclass
@@ -105,7 +108,8 @@ def _parse_verdict(text: str) -> Verdict:
 
     Any parse failure — non-string output, no JSON, missing fields, an
     out-of-vocabulary verdict, or several JSON objects that disagree on the
-    verdict — is treated as *not support*, never retried into optimism.
+    verdict (an out-of-vocabulary verdict next to another answer counts as a
+    disagreement) — is treated as *not support*, never retried into optimism.
     When several objects agree on the verdict, the last one is used. Non-finite,
     boolean, or out-of-range confidence values fall back to ``0.0``.
     """
@@ -114,11 +118,18 @@ def _parse_verdict(text: str) -> Verdict:
     objects = _json_objects(text)
     if not objects:
         return Verdict("judge output unparseable", "unrelated", 0.0)
-    # Objects that carry a valid verdict. A model that restates the format or
-    # revises its answer produces several; only one answer may be trusted.
-    answers = [o for o in objects if o.get("verdict") in _VALID]
-    if len({o["verdict"] for o in answers}) > 1:
-        return Verdict("judge output ambiguous", "unrelated", 0.0)
+    # Objects that carry a verdict. A model that restates the format or revises
+    # its answer produces several; only one answer may be trusted. An object whose
+    # verdict is exactly the prompt's placeholder is an echo, not an answer. Any
+    # other verdict counts, in or out of the vocabulary, so a malformed revision
+    # cannot hide behind an earlier valid answer.
+    answers = [o for o in objects if "verdict" in o and o["verdict"] != _FORMAT_ECHO]
+    if len(answers) > 1:
+        # Compare with ``in`` / ``!=``, not a set: a verdict such as ``["x"]`` or
+        # ``{}`` is unhashable and must fail closed, not raise.
+        first = answers[0]["verdict"]
+        if any(o["verdict"] not in _VALID or o["verdict"] != first for o in answers):
+            return Verdict("judge output ambiguous", "unrelated", 0.0)
     data = answers[-1] if answers else objects[0]
     verdict = data.get("verdict")
     if verdict not in _VALID:
