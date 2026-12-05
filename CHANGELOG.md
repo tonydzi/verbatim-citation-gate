@@ -6,6 +6,11 @@ after the fact rather than backdated to look contemporaneous.
 
 ## Unreleased
 
+- A judge reply that gives a valid verdict and then revises it to one outside the vocabulary
+  (a typo like `contradicted`, `supports|partial`, or a non-string such as `["x"]`) now fails
+  closed to `unrelated` with confidence `0.0` (`judge output ambiguous`) instead of keeping the
+  earlier answer. An exact echo of the prompt placeholder is still skipped as not an answer.
+  Fixes #21, by @amarjithkumar2007-wq in #22.
 - The judge no longer raises when `llm_call` returns something that is not a string (`None`,
   bytes, a dict, a list): it fails closed to `unrelated` with confidence `0.0`, like any other
   unparseable output. A `confidence` that is `NaN`, infinite, a boolean or outside 0-1 becomes
