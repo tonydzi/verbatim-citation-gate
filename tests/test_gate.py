@@ -343,6 +343,47 @@ def test_parse_verdict_unrelated_object_before_the_answer_is_skipped():
     assert _parse_verdict(raw).verdict == "supports"
 
 
+def test_parse_verdict_out_of_vocabulary_revision_is_ambiguous():
+    from verbatim_citation_gate.judge import _parse_verdict
+    raw = ('{"reasoning": "a", "verdict": "supports", "confidence": 0.9} '
+           'Revised: {"reasoning": "b", "verdict": "contradicted", "confidence": 0.9}')
+    v = _parse_verdict(raw)
+    assert (v.verdict, v.confidence, v.reasoning) == ("unrelated", 0.0, "judge output ambiguous")
+
+
+def test_parse_verdict_placeholder_echo_before_a_valid_answer_keeps_the_answer():
+    from verbatim_citation_gate.judge import _parse_verdict
+    raw = ('Format: {"verdict": "supports|partial|unrelated|contradicts", "confidence": 1.0} '
+           'Answer: {"reasoning": "ok", "verdict": "partial", "confidence": 0.6}')
+    v = _parse_verdict(raw)
+    assert (v.verdict, v.reasoning, v.confidence) == ("partial", "ok", 0.6)
+
+
+def test_parse_verdict_placeholder_echo_alone_is_unrelated():
+    from verbatim_citation_gate.judge import _parse_verdict
+    raw = '{"reasoning": "x", "verdict": "supports|partial|unrelated|contradicts", "confidence": 0.9}'
+    v = _parse_verdict(raw)
+    assert (v.verdict, v.confidence) == ("unrelated", 0.0)
+
+
+def test_parse_verdict_partial_placeholder_is_not_an_echo():
+    from verbatim_citation_gate.judge import _parse_verdict
+    answer = '{"reasoning": "a", "verdict": "supports", "confidence": 0.9}'
+    partial = '{"reasoning": "b", "verdict": "supports|partial", "confidence": 0.9}'
+    v = _parse_verdict(f"{answer} {partial}")
+    assert (v.verdict, v.reasoning) == ("unrelated", "judge output ambiguous")
+
+
+def test_parse_verdict_non_string_verdict_does_not_raise():
+    from verbatim_citation_gate.judge import _parse_verdict
+    answer = '{"reasoning": "a", "verdict": "supports", "confidence": 0.9}'
+    for bad in ('["x"]', "{}"):
+        alone = _parse_verdict('{"verdict": %s, "confidence": 0.9}' % bad)
+        assert (alone.verdict, alone.confidence) == ("unrelated", 0.0)
+        after = _parse_verdict(answer + ' {"verdict": %s, "confidence": 0.9}' % bad)
+        assert (after.verdict, after.reasoning) == ("unrelated", "judge output ambiguous")
+
+
 # --- regressions found by the breaker panel, 2026-11-06 (session Z69562) -----
 #
 # Each of these returned a false "found" (or raised) before the fix. A false
