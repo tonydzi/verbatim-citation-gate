@@ -6,6 +6,8 @@ after the fact rather than backdated to look contemporaneous.
 
 ## Unreleased
 
+## v0.3.4 - 2026-12-05
+
 - A judge reply that gives a valid verdict and then revises it to one outside the vocabulary
   (a typo like `contradicted`, `supports|partial`, or a non-string such as `["x"]`) now fails
   closed to `unrelated` with confidence `0.0` (`judge output ambiguous`) instead of keeping the
