@@ -230,7 +230,9 @@ is a judgment call.</p>
 <code>span_gate(doc_id, start, end, docs)</code>. Offsets are Python string indices in the half-open
 interval <code>[start, end)</code>. Pass <code>chunk=(chunk_start, chunk_end)</code> when a retriever
 returned one chunk; spans outside it are rejected rather than clipped. If a citation also carries
-quoted text, pass it as <code>quote=</code> and the normalized quote must occur inside the span.</p>
+quoted text, pass it as <code>quote=</code> and the normalized quote must occur inside the span.
+A runnable LangChain example lives in
+<a href="https://github.com/tonydzi/verbatim-citation-gate/blob/master/examples/langchain_gate.py"><code>examples/langchain_gate.py</code></a>.</p>
 
 <h2>Contributing — there is a queue, and it is real</h2>
 <p>Issues labelled
