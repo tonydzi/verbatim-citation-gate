@@ -200,8 +200,10 @@ from verbatim_citation_gate import span_gate
 span_gate("report", 10, 42, docs, quote="the cited text", chunk=(0, 100))
 ```
 
-Contributions wiring the gates into specific frameworks (Haystack, LlamaIndex,
-LangChain, Cohere, Qwen-Agent, …) are welcome.
+A runnable LangChain example, with no API key needed, is in
+[`examples/langchain_gate.py`](examples/langchain_gate.py) (`pip install langchain-core`).
+Contributions wiring the gates into other frameworks (Haystack, LlamaIndex,
+Cohere, Qwen-Agent, …) are welcome.
 
 ## Roadmap
 
