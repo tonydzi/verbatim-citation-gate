@@ -6,6 +6,11 @@ after the fact rather than backdated to look contemporaneous.
 
 ## Unreleased
 
+- A runnable LangChain example, `examples/langchain_gate.py`, wires `audit_citation` into a
+  LangChain pipeline with no API key (`pip install langchain-core`): it passes a grounded answer
+  and raises on a fabricated citation. The package stays stdlib-only. Fixes #11, by
+  @amarjithkumar2007-wq in #23.
+
 ## v0.3.4 - 2026-12-05
 
 - A judge reply that gives a valid verdict and then revises it to one outside the vocabulary
