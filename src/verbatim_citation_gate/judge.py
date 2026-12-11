@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Callable
 
@@ -166,7 +167,7 @@ def audit_citation(
     claim: str,
     doc_id: str,
     quote: str,
-    docs: dict[str, str],
+    docs: Mapping[str, str],
     llm_call: LLMCall | None = None,
 ) -> str:
     """Full two-stage audit of one cited claim.
