@@ -6,6 +6,8 @@ after the fact rather than backdated to look contemporaneous.
 
 ## Unreleased
 
+
+## v0.3.5 - 2026-12-12
 - **`quote_gate` and `span_gate` accept any `Mapping` of documents.** `MappingProxyType`, `ChainMap`, `UserDict` and lazy mappings no longer make every citation come back `not_found`; the type hints are `Mapping[str, str]`. Thanks to @Beehtrix (#24), who fixed #17.
 
 - A runnable LangChain example, `examples/langchain_gate.py`, wires `audit_citation` into a
