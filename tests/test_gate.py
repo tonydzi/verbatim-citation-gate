@@ -4,6 +4,9 @@ The judge is exercised through a fake ``llm_call`` so the two-stage control
 flow — and the fail-closed behavior — is covered without an API key.
 """
 
+import collections
+import types
+
 import pytest
 
 from verbatim_citation_gate import (
@@ -635,3 +638,63 @@ def test_judge_accepts_valid_numeric_and_string_confidence(raw_json):
     v = judge_support("c", "q", "s", lambda system, user: raw_json)
     assert v.verdict == "supports"
     assert v.confidence == 0.7
+
+
+# --- issue #17: a Mapping that is not a dict is still a document store -------
+
+def _mapping_flavours(docs):
+    """The same documents behind the mapping types issue #17 names."""
+    return [
+        types.MappingProxyType(dict(docs)),
+        collections.ChainMap(dict(docs)),
+        collections.UserDict(dict(docs)),
+    ]
+
+
+def test_quote_gate_reads_a_mapping_that_is_not_a_dict():
+    """Every Mapping must be read; only a non-Mapping fails closed."""
+    docs = {"a": "Body weight was unchanged in both arms."}
+    quote = "Body weight was unchanged in both arms."
+    assert quote_gate(quote, "a", docs) == "found"
+    for mapping in _mapping_flavours(docs):
+        assert quote_gate(quote, "a", mapping) == "found", type(mapping).__name__
+        # The gate still catches a fabricated quote behind the same mapping.
+        assert quote_gate("body weight fell sharply", "a", mapping) == "not_found", type(mapping).__name__
+
+
+def test_span_gate_reads_a_mapping_that_is_not_a_dict():
+    docs = {"a": "Body weight was unchanged in both arms."}
+    for mapping in _mapping_flavours(docs):
+        assert span_gate("a", 0, 11, mapping) == "found", type(mapping).__name__
+        assert span_gate("a", 0, 11, mapping, quote="Body weight") == "found", type(mapping).__name__
+        assert span_gate("a", 0, 11, mapping, quote="body weight fell") == "not_found", type(mapping).__name__
+
+
+def test_audit_citation_reads_a_mapping_that_is_not_a_dict():
+    docs = {"a": "Body weight was unchanged in both arms."}
+    quote = "Body weight was unchanged in both arms."
+    for mapping in _mapping_flavours(docs):
+        assert audit_citation("weight held", "a", quote, mapping) == "found", type(mapping).__name__
+
+
+def test_a_non_mapping_still_fails_closed():
+    quote = "Body weight was unchanged in both arms."
+    assert quote_gate(quote, "a", [("a", quote)]) == "not_found"
+    assert span_gate("a", 0, 11, [("a", quote)]) == "not_found"
+
+
+def test_a_lazy_mapping_that_raises_is_not_swallowed():
+    """A load error must surface; turning it into `not_found` is this bug again."""
+
+    class Lazy(collections.abc.Mapping):
+        def __getitem__(self, key):
+            raise RuntimeError("document load failed")
+
+        def __iter__(self):
+            return iter(["a"])
+
+        def __len__(self):
+            return 1
+
+    with pytest.raises(RuntimeError):
+        quote_gate("anything", "a", Lazy())

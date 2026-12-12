@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Mapping
 from functools import lru_cache
 
 __all__ = ["normalize", "quote_gate", "resolve_span", "span_gate", "GateResult"]
@@ -252,7 +253,7 @@ def _contains(haystack: str, needle: str) -> bool:
     return False
 
 
-def quote_gate(quote: str, cited_doc_id: str, docs: dict[str, str]) -> GateResult:
+def quote_gate(quote: str, cited_doc_id: str, docs: Mapping[str, str]) -> GateResult:
     """Check a quote against the document it is attributed to.
 
     Returns one of:
@@ -268,7 +269,7 @@ def quote_gate(quote: str, cited_doc_id: str, docs: dict[str, str]) -> GateResul
     real quote with a bad citation is reported as ``"misattributed"`` (which is
     what it is) rather than being collapsed into ``"not_found"``.
     """
-    if not isinstance(quote, str) or not isinstance(docs, dict):
+    if not isinstance(quote, str) or not isinstance(docs, Mapping):
         return "not_found"
     q = _normalized(quote)
     if not _has_content(q):
@@ -312,7 +313,7 @@ def resolve_span(
     doc_id: str,
     start: int,
     end: int,
-    docs: dict[str, str],
+    docs: Mapping[str, str],
     chunk: tuple[int, int] | None = None,
 ) -> tuple[str | None, str | None]:
     """Resolve a validated half-open character span from ``docs[doc_id]``.
@@ -326,7 +327,7 @@ def resolve_span(
     When ``chunk=(chunk_start, chunk_end)`` is supplied, the span must be fully
     contained by that half-open chunk. It is rejected rather than clipped.
     """
-    if not isinstance(doc_id, str) or not isinstance(docs, dict) or doc_id not in docs:
+    if not isinstance(doc_id, str) or not isinstance(docs, Mapping) or doc_id not in docs:
         return None, "unknown_doc"
 
     document = docs[doc_id]
@@ -354,7 +355,7 @@ def span_gate(
     doc_id: str,
     start: int,
     end: int,
-    docs: dict[str, str],
+    docs: Mapping[str, str],
     quote: str | None = None,
     chunk: tuple[int, int] | None = None,
 ) -> GateResult:
