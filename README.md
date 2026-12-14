@@ -18,7 +18,7 @@ Checks that a quote an AI cites really appears word for word in the source docum
 ## For AI agents
 
 ### Preconditions
-- Python 3.9 to 3.13 (git only to install from source). The gate has zero dependencies. Install from PyPI: `pip install verbatim-citation-gate` (0.3.2 on PyPI, checked 2026-11-16).
+- Python 3.9 to 3.13 (git only to install from source). The gate has zero dependencies. Install from PyPI: `pip install verbatim-citation-gate` (0.3.5 on PyPI, checked 2026-12-14).
 - The optional judge stage needs a model you already use. Ask the human which model and where its API key lives. Never invent a key.
 
 ### Install
@@ -39,7 +39,7 @@ pip install -e ".[test]"
 ```bash
 python -c "from verbatim_citation_gate import quote_gate; d={'a':'Body weight was unchanged in both arms.'}; print(quote_gate('Body weight was unchanged in both arms.','a',d), quote_gate('Dramatic weight loss.','a',d))"
 # expected: found not_found
-pytest -q          # from a clone, after the test extra: 46 passed
+pytest -q          # from a clone, after the test extra: 109 passed, 1 skipped
 ```
 Without installing, from a clone: `PYTHONPATH=src python examples/demo.py` (PowerShell: `$env:PYTHONPATH="src"; python examples/demo.py`) prints, among other lines, `4 citations audited - 3 rejected for free, 1 reached the model` and exits 0. Without `PYTHONPATH` and without installing it exits 1 with `ModuleNotFoundError`. Both Verify commands can fail: the one-liner prints something other than `found not_found` if the gate is broken, and `pytest -q` reports failures; `pytest` needs `pip install -e ".[test]"` first (or `PYTHONPATH=src python -m pytest -q tests`).
 
