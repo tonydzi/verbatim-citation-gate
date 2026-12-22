@@ -168,7 +168,8 @@ local Qwen without adapters. One-liners for several vendors are in
   <td><code>quote_gate</code></td>
   <td><code>(quote, cited_doc_id, docs)</code></td>
   <td><code>found</code> · <code>misattributed</code> · <code>not_found</code>. Fails closed: an empty
-      quote or unknown <code>doc_id</code> yields <code>not_found</code> rather than raising.</td>
+      quote yields <code>not_found</code> rather than raising. An unknown <code>doc_id</code> yields
+      <code>misattributed</code> if the quote is in another document, else <code>not_found</code>.</td>
 </tr>
 <tr>
   <td><code>judge_support</code></td>

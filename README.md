@@ -10,7 +10,7 @@ Checks that a quote an AI cites really appears word for word in the source docum
 2. Run `pip install verbatim-citation-gate`.
 3. Run the short example under "Quickstart - 30 seconds" in Details below. Or, from a clone of the repo, run `pip install -e .` and then `python examples/demo.py` (the demo fails with `ModuleNotFoundError` if the package is not installed).
 
-**Done when:** a made-up quote prints `not_found` and a real quote prints `found`. No API key or internet is needed for this first check.
+**Done when:** `quote_gate` returns `not_found` for the made-up quote and `found` for the real one (wrap the calls in `print(...)` if you run the example as a script). `examples/demo.py` also runs a stand-in judge, so its real quote prints `supports`. No API key or internet is needed for this first check.
 
 > Want an AI agent to do it for you? Paste this to Claude Code / Codex / Cursor:
 > "Read the 'For AI agents' section of https://github.com/tonydzi/verbatim-citation-gate and set it up for me."
