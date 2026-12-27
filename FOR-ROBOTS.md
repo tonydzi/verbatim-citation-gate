@@ -44,9 +44,9 @@ costs zero tokens (`src/verbatim_citation_gate/gate.py`); stage 2 is a skeptical
 
 | file | why |
 |---|---|
-| `src/verbatim_citation_gate/gate.py` | stage 1: the deterministic verbatim check and its three verdicts |
+| `src/verbatim_citation_gate/gate.py` | stage 1: the deterministic verbatim check and its four quote verdicts (including too_short) |
 | `src/verbatim_citation_gate/judge.py` | stage 2: the burden-of-proof prompt and the fail-closed path |
-| `tests/test_gate.py` | 14 cases, one per failure mode; read these before trusting the claims above |
+| `tests/test_gate.py` | gate and judge regressions; read these before trusting the claims above |
 | `examples/quickstart.py` | one-liners for OpenAI, Cohere and others |
 
 ## How to apply this to your human's setup
