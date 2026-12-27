@@ -93,7 +93,7 @@ fluent and supportive. The fix is to ask the cheaper, prior question first, dete
 
 <h2>The two stages</h2>
 <pre><code>                 ┌──────────────────────────┐
- claim + quote → │ 1. verbatim gate (free)   │ → not_found / misattributed   (rejected, 0 tokens)
+ claim + quote → │ 1. verbatim gate (free)   │ → not_found / misattributed / too_short   (rejected, 0 tokens)
    + doc id      └─────────────┬────────────┘
                                │ found
                                ▼
@@ -106,11 +106,22 @@ fluent and supportive. The fix is to ask the cheaper, prior question first, dete
 whitespace folded; digits, <code>.</code> and <code>%</code> preserved, because <code>25%</code> and
 <code>0.5</code> are load-bearing in quantitative claims). The match is <b>contiguous</b>, which is
 what kills frankenquotes — a bag-of-words comparison would pass them. A real quote that lives in
-another document is surfaced as <code>misattributed</code> instead of collapsing into
+another document with sufficient length is surfaced as <code>misattributed</code> instead of collapsing into
 <code>not_found</code>, so that failure mode stays visible.</p>
+<p><b>Minimum evidence (#4).</b> After matching, require three normalized whitespace-delimited
+tokens containing a letter or digit (operators alone do not count), or provisionally six script
+characters from Han, Hiragana, Katakana, Thai, Lao, Khmer or Myanmar: letters plus kana prolonged sound,
+ideographic iteration marks and ideographic zero, excluding combining marks and punctuation. Short matches, including those
+only in another document, return <code>too_short</code>; absent quotes remain
+<code>not_found</code>. Hyphens and apostrophes normalized to spaces split tokens,
+so a three-component date such as <code>2026-12-27</code> can meet the threshold.
+This is a conservative length heuristic, not proof of relevance.
+<code>audit_citation</code> returns <code>too_short</code> without calling the judge.
+Callers must allow only affirmative verdicts they recognize; rejecting only the two
+previous negative verdicts would incorrectly accept <code>too_short</code>.</p>
 
 <h3>Stage 2 — the skeptical judge</h3>
-<p>For quotes that <i>do</i> exist, a burden-of-proof prompt decides whether the passage actually
+<p>For quotes that exist and meet the minimum length, a burden-of-proof prompt decides whether the passage actually
 establishes the claim:</p>
 <ul>
   <li><b>Default-refute</b> — the verdict starts at <i>unsupported</i>; ties break against the claim.</li>
@@ -149,7 +160,7 @@ def llm_call(system, user):
 
 audit_citation("Body weight did not change.", "veltranib-rct",
                "Body weight was unchanged in both arms.", docs, llm_call=llm_call)
-# -> "supports" | "partial" | "unrelated" | "contradicts" | "not_found" | "misattributed"</code></pre>
+# -> "supports" | "partial" | "unrelated" | "contradicts" | "not_found" | "misattributed" | "too_short"</code></pre>
 <p><code>llm_call</code> is deliberately the smallest possible contract —
 <code>(system, user) → text</code> — so the judge wires to Claude, GPT, Gemini, Mistral, Cohere or a
 local Qwen without adapters. One-liners for several vendors are in
@@ -161,15 +172,16 @@ local Qwen without adapters. One-liners for several vendors are in
 <tr>
   <td><code>audit_citation</code></td>
   <td><code>(claim, doc_id, quote, docs, llm_call=None)</code></td>
-  <td>Full two-stage audit. Gate first; the judge is only reached by quotes that exist. With no
+  <td>Full two-stage audit. The judge is only reached by <code>found</code> quotes. With no
       <code>llm_call</code>, returns the gate result — the deterministic half is usable entirely offline.</td>
 </tr>
 <tr>
   <td><code>quote_gate</code></td>
   <td><code>(quote, cited_doc_id, docs)</code></td>
-  <td><code>found</code> · <code>misattributed</code> · <code>not_found</code>. Fails closed: an empty
-      quote yields <code>not_found</code> rather than raising. An unknown <code>doc_id</code> yields
-      <code>misattributed</code> if the quote is in another document, else <code>not_found</code>.</td>
+  <td><code>found</code> · <code>misattributed</code> · <code>not_found</code> · <code>too_short</code>.
+      An empty or unmatched quote yields <code>not_found</code>; a short match anywhere yields
+      <code>too_short</code>. A sufficiently long match in another document (including when
+      the cited ID is unknown) yields <code>misattributed</code>.</td>
 </tr>
 <tr>
   <td><code>judge_support</code></td>
@@ -187,8 +199,10 @@ local Qwen without adapters. One-liners for several vendors are in
 <h3>Verdicts</h3>
 <table>
 <tr><th>Verdict</th><th>Stage</th><th>Meaning</th></tr>
-<tr><td><code>not_found</code></td><td>gate</td><td>The quote appears in no document — fabricated or stitched.</td></tr>
-<tr><td><code>misattributed</code></td><td>gate</td><td>Real quote, wrong source.</td></tr>
+<tr><td><code>found</code></td><td>gate</td><td>Literal match in the cited document, meeting the length heuristic.</td></tr>
+<tr><td><code>not_found</code></td><td>gate</td><td>No accepted literal match, or no quotable content.</td></tr>
+<tr><td><code>misattributed</code></td><td>gate</td><td>Sufficiently long real quote, wrong source.</td></tr>
+<tr><td><code>too_short</code></td><td>gate</td><td>Literal match somewhere, but below the minimum-evidence length. No judge call.</td></tr>
 <tr><td><code>supports</code></td><td>judge</td><td>The passage establishes the claim at full strength.</td></tr>
 <tr><td><code>partial</code></td><td>judge</td><td>Related and true of the source, but weaker than the claim.</td></tr>
 <tr><td><code>unrelated</code></td><td>judge</td><td>Does not bear on the claim — also the fail-closed value.</td></tr>
@@ -199,17 +213,17 @@ local Qwen without adapters. One-liners for several vendors are in
 <p>The number you page on for a citation auditor is <b>recall of unfaithful citations</b> — the
 fraction of bad citations you actually catch. The gate lifts that recall for free on the three
 failure modes a judge is <i>worst</i> at, because those are exactly the ones that look supportive.
-What reaches the model is only the genuinely ambiguous case: a real quote whose <i>sufficiency</i>
+What reaches the model is only the genuinely ambiguous case: a real quote meeting the length heuristic whose <i>semantic sufficiency</i>
 is a judgment call.</p>
 
 <h2 id="limits">Known limits — read before you trust it</h2>
-<p>Every one of these is an open issue with a reproduction, not a caveat we hope you skip.</p>
+<p>These limits are linked to the issues that discuss them.</p>
 <table>
 <tr><th>Limit</th><th>Consequence</th><th>Issue</th></tr>
 <tr>
-  <td><b>Non-Latin scripts.</b> <code>normalize()</code> keeps only <code>[a-z0-9%.]</code>, so Cyrillic, CJK, Greek and Arabic text is stripped to its digits.</td>
-  <td>🔴 In those scripts a fabricated quote can be graded <code>found</code>. Do not run this as your only gate on non-Latin corpora until the fix lands.</td>
-  <td><a href="https://github.com/tonydzi/verbatim-citation-gate/issues/1">#1</a></td>
+  <td><b>Unsegmented scripts.</b> Whole-word matching still uses character boundaries.</td>
+  <td>A real fragment inside continuous unsegmented text may be rejected; the minimum length rule does not change matching.</td>
+  <td>Separate matching limitation; outside the minimum-length rule.</td>
 </tr>
 <tr>
   <td><b>Re-normalization on every call.</b> The corpus is normalized per invocation instead of once.</td>
@@ -222,8 +236,8 @@ is a judgment call.</p>
   <td><a href="https://github.com/tonydzi/verbatim-citation-gate/issues/3">#3</a></td>
 </tr>
 <tr>
-  <td><b>One-word quotes.</b> A single common word matches almost any document.</td>
-  <td><code>found</code> on evidence too thin to mean anything; a minimum-evidence rule is needed.</td>
+  <td><b>Minimum length is not relevance.</b> Short legitimate quotes may be insufficient by the heuristic; longer boilerplate may pass.</td>
+  <td><code>too_short</code> is distinct from fabrication. A <code>found</code> quote still requires a semantic check.</td>
   <td><a href="https://github.com/tonydzi/verbatim-citation-gate/issues/4">#4</a></td>
 </tr>
 </table>
@@ -232,6 +246,7 @@ is a judgment call.</p>
 interval <code>[start, end)</code>. Pass <code>chunk=(chunk_start, chunk_end)</code> when a retriever
 returned one chunk; spans outside it are rejected rather than clipped. If a citation also carries
 quoted text, pass it as <code>quote=</code> and the normalized quote must occur inside the span.
+The minimum-evidence policy is specific to the quote path; <code>span_gate</code> stays a literal offset verifier.
 A runnable LangChain example lives in
 <a href="https://github.com/tonydzi/verbatim-citation-gate/blob/master/examples/langchain_gate.py"><code>examples/langchain_gate.py</code></a>.</p>
 
