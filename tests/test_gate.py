@@ -290,9 +290,11 @@ def test_quote_inside_longer_word_is_not_found():
 
 
 def test_quote_at_word_boundary_with_punctuation_still_found():
-    docs = {"a": "Efficacy was 25%. Hypertension, mild."}
-    assert quote_gate("hypertension", "a", docs) == "found"
-    assert quote_gate("25%", "a", docs) == "found"
+    docs = {"a": "Efficacy was 25%. Hypertension, mild, resolved."}
+    assert quote_gate("hypertension", "a", docs) == "too_short"
+    assert quote_gate("25%", "a", docs) == "too_short"
+    assert quote_gate("Efficacy was 25%", "a", docs) == "found"
+    assert quote_gate("Hypertension mild resolved", "a", docs) == "found"
     assert quote_gate("5%", "a", docs) == "not_found"
 
 
@@ -403,8 +405,9 @@ def test_partial_number_inside_decimal_is_not_found():
     assert quote_gate("rate 28", "d", docs) == "not_found"
     # whole numbers, and a sentence-final period, still match
     assert quote_gate("dose 28.5 mg", "d", docs) == "found"
-    assert quote_gate("3.14", "d", docs) == "found"
-    assert quote_gate("rate 28%", "d", docs) == "found"
+    assert quote_gate("3.14", "d", docs) == "too_short"
+    assert quote_gate("pi is 3.14", "d", docs) == "found"
+    assert quote_gate("rate 28%", "d", docs) == "too_short"
     assert quote_gate("fell by 28", "x", {"x": "Glucose fell by 28. Weight held."}) == "found"
 
 
@@ -432,8 +435,10 @@ def test_resolve_span_non_text_document_does_not_raise():
 
 def test_quote_gate_non_text_document_does_not_raise():
     docs = {"bad": 123, "good": "Body weight was unchanged."}
-    assert quote_gate("Body weight", "bad", docs) == "misattributed"
-    assert quote_gate("Body weight", "good", docs) == "found"
+    assert quote_gate("Body weight", "bad", docs) == "too_short"
+    assert quote_gate("Body weight", "good", docs) == "too_short"
+    assert quote_gate("Body weight was unchanged", "bad", docs) == "misattributed"
+    assert quote_gate("Body weight was unchanged", "good", docs) == "found"
     assert quote_gate(None, "good", docs) == "not_found"
 
 
@@ -448,21 +453,26 @@ def test_digit_after_leading_dot_or_thousands_comma_is_not_found():
     assert quote_gate("rate 28", "d", docs) == "not_found"
     assert quote_gate("fine of 1,000 mg", "d", docs) == "found"
     assert quote_gate("was .5 mg", "d", docs) == "found"
-    assert quote_gate("rate 28%", "d", docs) == "found"
+    assert quote_gate("rate 28%", "d", docs) == "too_short"
+    assert quote_gate("rate 28% here", "d", docs) == "found"
 
 
 def test_sign_and_comparison_are_load_bearing():
     assert quote_gate("risk < 5%", "d", {"d": "risk > 5%"}) == "not_found"
     assert quote_gate("by 5%", "d", {"d": "fell by -5%"}) == "not_found"
     assert quote_gate("fell by -5%", "d", {"d": "fell by -5%"}) == "found"
-    assert quote_gate("risk > 5%", "d", {"d": "risk > 5%"}) == "found"
+    assert quote_gate("risk > 5%", "d", {"d": "risk > 5%"}) == "too_short"
+    assert quote_gate("risk was > 5%", "d", {"d": "risk was > 5%"}) == "found"
+    assert quote_gate("risk was < 5%", "d", {"d": "risk was > 5%"}) == "not_found"
     # a hyphen inside a word or a range is still a separator, not a sign
-    assert quote_gate("covid 19", "d", {"d": "COVID-19 cases"}) == "found"
+    assert quote_gate("covid 19", "d", {"d": "COVID-19 cases"}) == "too_short"
+    assert quote_gate("covid 19 cases", "d", {"d": "COVID-19 cases"}) == "found"
     assert quote_gate("25 30 mg", "d", {"d": "25-30 mg"}) == "found"
 
 
 def test_bad_argument_types_do_not_raise():
-    assert quote_gate("x", ["a"], {"a": "x"}) == "misattributed"  # real quote, bad id
+    assert quote_gate("x", ["a"], {"a": "x"}) == "too_short"  # real short quote, bad id
+    assert quote_gate("x is here", ["a"], {"a": "x is here"}) == "misattributed"
     assert quote_gate("nope", ["a"], {"a": "x"}) == "not_found"
     assert quote_gate("x", "a", None) == "not_found"
     assert resolve_span("d", 0, 1, {"d": None}) == (None, "not_text")
@@ -473,7 +483,8 @@ def test_content_free_span_is_not_found():
 
 
 def test_zero_width_char_before_line_break_still_rejoins():
-    assert quote_gate("procedural", "d", {"d": "Proc-​\nedural"}) == "found"
+    assert quote_gate("procedural", "d", {"d": "Proc-​\nedural"}) == "too_short"
+    assert quote_gate("procedural changes worked", "d", {"d": "Proc-​\nedural changes worked"}) == "found"
 
 
 # --- third breaker panel on 2113d60, 2026-11-13 (session Z69849) -------------
@@ -481,19 +492,23 @@ def test_zero_width_char_before_line_break_still_rejoins():
 
 def test_unhashable_citation_still_reports_a_real_quote_as_misattributed():
     """The docstring promises: a real quote with a bad citation is misattributed."""
-    assert quote_gate("x y", ["a"], {"a": "x y"}) == "misattributed"
+    assert quote_gate("x y", ["a"], {"a": "x y"}) == "too_short"
+    assert quote_gate("x y z", ["a"], {"a": "x y z"}) == "misattributed"
 
 
 def test_unicode_line_separator_after_hyphen_still_rejoins():
-    assert quote_gate("procedural", "d", {"d": "Proc- edural"}) == "found"
+    assert quote_gate("procedural", "d", {"d": "Proc- edural"}) == "too_short"
+    assert quote_gate("procedural changes worked", "d", {"d": "Proc- edural changes worked"}) == "found"
 
 
 def test_unhashable_str_subclass_does_not_raise():
     class S(str):
         __hash__ = None
 
-    assert quote_gate(S("x"), "d", {"d": "x"}) == "found"
-    assert quote_gate("x", "d", {"d": S("x")}) == "found"
+    assert quote_gate(S("x"), "d", {"d": "x"}) == "too_short"
+    assert quote_gate("x", "d", {"d": S("x")}) == "too_short"
+    assert quote_gate(S("x is here"), "d", {"d": "x is here"}) == "found"
+    assert quote_gate("x is here", "d", {"d": S("x is here")}) == "found"
 
 
 # --- retro breaker panel, 2026-11-16 (session Z69849) ------------------------
@@ -502,8 +517,10 @@ def test_unhashable_str_subclass_does_not_raise():
 def test_not_equal_is_not_equal():
     """Dropping "!" turned "x != 5" into "x = 5": the opposite claim."""
     assert quote_gate("x = 5", "d", {"d": "x != 5"}) == "not_found"
-    assert quote_gate("x != 5", "d", {"d": "x != 5"}) == "found"
-    assert quote_gate("x ≠ 5", "d", {"d": "x != 5"}) == "found"
+    assert quote_gate("x != 5", "d", {"d": "x != 5"}) == "too_short"
+    assert quote_gate("x ≠ 5", "d", {"d": "x != 5"}) == "too_short"
+    assert quote_gate("value x ≠ 5", "d", {"d": "value x != 5"}) == "found"
+    assert quote_gate("value x = 5", "d", {"d": "value x != 5"}) == "not_found"
     assert quote_gate("x = 5", "d", {"d": "x ≠ 5"}) == "not_found"
 
 
@@ -550,22 +567,26 @@ def test_numeric_notation_rejects_changed_or_partial_quantity(
 
 
 @pytest.mark.parametrize(
-    ("quote", "document"),
+    ("quote", "document", "expected"),
     [
-        ("25 m2", "25 m²"),
-        ("CO2", "CO₂"),
-        ("1/2 of patients", "½ of patients"),
-        ("1/2 of patients", "1⁄2 of patients"),
-        ("ratio was 5:1", "The ratio was 5 : 1 overall."),
-        ("ratio was 5 : 1", "The ratio was 5:1 overall."),
-        ("1/2 of patients", "seen in 1 / 2 of patients"),
-        ("Table 2", "see Table 2: 5 rows"),
-        ("10^-6 cells", "10⁻⁶ cells"),
-        ("1e-5 per token", "1E−5 per token"),
+        ("25 m2", "25 m²", "too_short"),
+        ("CO2", "CO₂", "too_short"),
+        ("area was 25 m2", "area was 25 m²", "found"),
+        ("measured CO2 levels", "measured CO₂ levels", "found"),
+        ("1/2 of patients", "½ of patients", "found"),
+        ("1/2 of patients", "1⁄2 of patients", "found"),
+        ("ratio was 5:1", "The ratio was 5 : 1 overall.", "found"),
+        ("ratio was 5 : 1", "The ratio was 5:1 overall.", "found"),
+        ("1/2 of patients", "seen in 1 / 2 of patients", "found"),
+        ("Table 2", "see Table 2: 5 rows", "too_short"),
+        ("see Table 2", "see Table 2: 5 rows", "found"),
+        ("10^-6 cells", "10⁻⁶ cells", "too_short"),
+        ("grew to 10^-6 cells", "grew to 10⁻⁶ cells", "found"),
+        ("1e-5 per token", "1E−5 per token", "found"),
     ],
 )
-def test_numeric_typography_preserves_honest_quotes(quote: str, document: str) -> None:
-    assert quote_gate(quote, "a", {"a": document}) == "found"
+def test_numeric_typography_preserves_honest_quotes(quote: str, document: str, expected: str) -> None:
+    assert quote_gate(quote, "a", {"a": document}) == expected
 
 
 def test_partial_numeric_match_does_not_hide_a_later_complete_match() -> None:
