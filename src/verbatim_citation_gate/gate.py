@@ -9,7 +9,8 @@ every word appears in the source but whose sentence was never written. So the
 gate matches the normalized quote as a contiguous substring. A real quote that
 lives in a *different* document is flagged ``misattributed`` rather than
 silently failing, which keeps that failure mode visible instead of collapsing
-it into ``not_found``.
+it into ``not_found``. A literal match below the minimum-evidence threshold
+is instead ``too_short``, regardless of document attribution.
 
 Because it is pure string work, the gate cannot be sweet-talked by a persuasive
 citation, and every fabrication it rejects costs zero model calls.
@@ -24,8 +25,8 @@ from functools import lru_cache
 
 __all__ = ["normalize", "quote_gate", "resolve_span", "span_gate", "GateResult"]
 
-# The three outcomes the gate can return.
-GateResult = str  # Literal["found", "misattributed", "not_found"]
+# The four outcomes the quote gate can return.
+GateResult = str  # Literal["found", "misattributed", "not_found", "too_short"]
 
 # A word broken across a line by a typesetter, as it survives copy-paste out of
 # a PDF: a hyphen (or its Unicode variants) immediately before the break. The
@@ -253,21 +254,65 @@ def _contains(haystack: str, needle: str) -> bool:
     return False
 
 
+# Provisional coverage for written languages that commonly omit word spaces.
+# Unicode names avoid a dependency and include supplementary Han ideographs.
+_UNSEGMENTED_LETTER_PREFIXES = (
+    "CJK UNIFIED IDEOGRAPH-", "CJK COMPATIBILITY IDEOGRAPH-",
+    "HIRAGANA ", "KATAKANA ", "THAI ", "LAO ", "KHMER ", "MYANMAR ",
+)
+# Orthographic characters shared across scripts or named outside the prefixes:
+# kana prolonged sound mark, Han iteration marks, and ideographic zero.
+_UNSEGMENTED_EXTRAS = "ー々〻〇"
+
+
+def _has_minimum_evidence(normalized: str) -> bool:
+    """A conservative length heuristic, not evidence of semantic relevance.
+
+    Count whitespace-delimited normalized tokens containing a letter or digit.
+    For Han, Hiragana, Katakana, Thai, Lao, Khmer and Myanmar, provisionally
+    accept six script characters as an alternative: letters plus the kana
+    prolonged sound mark, ideographic iteration marks and ideographic zero.
+    Combining marks, punctuation and unrelated letters do not count toward
+    that alternative. Hyphens and apostrophes normalized to spaces separate
+    tokens; a date with three numeric components can meet the token threshold.
+    """
+    if sum(
+        any(char.isalpha() or char.isdigit() for char in token)
+        for token in normalized.split()
+    ) >= 3:
+        return True
+    return sum(
+        char in _UNSEGMENTED_EXTRAS
+        or (
+            char.isalpha()
+            and unicodedata.name(char, "").startswith(_UNSEGMENTED_LETTER_PREFIXES)
+        )
+        for char in normalized
+    ) >= 6
+
+
 def quote_gate(quote: str, cited_doc_id: str, docs: Mapping[str, str]) -> GateResult:
     """Check a quote against the document it is attributed to.
 
     Returns one of:
 
-    * ``"found"``        — the quote appears verbatim in ``docs[cited_doc_id]``.
-    * ``"misattributed"``— the quote appears verbatim in some *other* document.
-    * ``"not_found"``    — the quote appears in no document (fabricated /
-      frankenquote), or the quote / citation is empty.
+    * ``"found"``        — a sufficiently long literal match in the cited document.
+    * ``"misattributed"``— a sufficiently long match in some *other* document.
+    * ``"too_short"``    — a literal match anywhere, but insufficient in length.
+    * ``"not_found"``    — no accepted literal match, or no quotable content.
 
-    Fails closed: an empty quote, or a ``cited_doc_id`` that is not in ``docs``,
-    can never come back ``"found"``. It raises nothing — an empty quote is
-    ``"not_found"``, and an unknown doc id is judged on the quote alone, so a
-    real quote with a bad citation is reported as ``"misattributed"`` (which is
-    what it is) rather than being collapsed into ``"not_found"``.
+    Matching precedes the minimum-evidence rule: at least three normalized
+    tokens containing a letter or digit, or provisionally six script characters
+    from Han, Hiragana, Katakana, Thai, Lao, Khmer or Myanmar (letters plus
+    the kana prolonged sound mark, ideographic iteration marks and ideographic
+    zero). This is a conservative heuristic, not proof of relevance. Existing
+    word and numeric boundaries are unchanged, including their limitations
+    for unsegmented scripts.
+
+    Fails closed: an empty, unmatched or too-short quote, or a
+    ``cited_doc_id`` absent from ``docs``, can never come back ``"found"``.
+    An unknown doc id is judged on matches elsewhere: ``"misattributed"``
+    for sufficient length, ``"too_short"`` for insufficient length.
     """
     if not isinstance(quote, str) or not isinstance(docs, Mapping):
         return "not_found"
@@ -279,13 +324,13 @@ def quote_gate(quote: str, cited_doc_id: str, docs: Mapping[str, str]) -> GateRe
     except TypeError:  # unhashable id: it names no document, but the quote
         cited = None   # may still be real elsewhere, so keep checking
     if isinstance(cited, str) and _contains(_normalized(cited), q):
-        return "found"
+        return "found" if _has_minimum_evidence(q) else "too_short"
     if any(
         isinstance(text, str) and _contains(_normalized(text), q)
         for doc_id, text in docs.items()
         if doc_id != cited_doc_id
     ):
-        return "misattributed"
+        return "misattributed" if _has_minimum_evidence(q) else "too_short"
     return "not_found"
 
 
@@ -364,7 +409,9 @@ def span_gate(
     A valid span returns ``"found"``. If ``quote`` is supplied, its normalized
     text must also occur inside the resolved span; an empty or whitespace-only
     quote fails closed. Every invalid offset, unknown document, chunk crossing,
-    or quote mismatch fails closed as ``"not_found"``.
+    or quote mismatch fails closed as ``"not_found"``. This remains a literal
+    offset verifier: the caller chose the offsets, so the minimum-evidence
+    policy applies only to the quote path, not to this function.
     """
     resolved, reason = resolve_span(doc_id, start, end, docs, chunk=chunk)
     if reason is not None or resolved is None:
