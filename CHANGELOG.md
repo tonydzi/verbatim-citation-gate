@@ -6,6 +6,13 @@ after the fact rather than backdated to look contemporaneous.
 
 ## Unreleased
 
+- **Breaking:** `quote_gate` now returns `too_short` for a literal match below the
+  minimum-evidence length, even when it only matches another document (#4).
+  `audit_citation` returns it without invoking the judge. Absent quotes still
+  return `not_found`, and `span_gate` retains its literal offset behavior.
+  Callers that reject only `not_found` and `misattributed` must also reject
+  `too_short`; prefer allowlisting recognized affirmative verdicts.
+
 
 ## v0.3.5 - 2026-12-12
 - **`quote_gate` and `span_gate` accept any `Mapping` of documents.** `MappingProxyType`, `ChainMap`, `UserDict` and lazy mappings no longer make every citation come back `not_found`; the type hints are `Mapping[str, str]`. Thanks to @Beehtrix (#24), who fixed #17.

@@ -3,8 +3,8 @@
 A two-stage, framework-agnostic auditor for quote-style citations:
 
 * **Stage 1 — the verbatim gate** (:func:`quote_gate`): pure-stdlib, zero-token
-  substring check that rejects fabrications, frankenquotes, and misattributed
-  quotes for free.
+  substring check that rejects fabrications, frankenquotes, misattributed
+  quotes and insufficiently long matches for free.
 * **Stage 2 — the skeptical judge** (:func:`judge_support`): a burden-of-proof
   prompt, wired to *any* model via an ``llm_call`` callable, that only lets a
   real quote count as ``supports`` when it establishes the claim at full
@@ -16,7 +16,7 @@ Typical use::
 
     verdict = audit_citation(claim, doc_id, quote, docs, llm_call=my_model)
     # -> "supports" | "partial" | "unrelated" | "contradicts"
-    #    | "not_found" | "misattributed"
+    #    | "not_found" | "misattributed" | "too_short"
 """
 
 from .gate import GateResult, normalize, quote_gate, resolve_span, span_gate

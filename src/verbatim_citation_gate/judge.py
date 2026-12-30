@@ -173,16 +173,18 @@ def audit_citation(
     """Full two-stage audit of one cited claim.
 
     Returns one of:
-    ``supports`` | ``partial`` | ``unrelated`` | ``contradicts`` | ``not_found`` | ``misattributed``.
+    ``supports`` | ``partial`` | ``unrelated`` | ``contradicts`` |
+    ``not_found`` | ``misattributed`` | ``too_short``.
 
     Stage 1 (the verbatim gate) runs first and for free. Fabricated,
-    franken-, and misattributed quotes never reach the model. If the gate
+    franken-, misattributed and too-short quotes never reach the model;
+    ``too_short`` is returned unchanged and cannot become ``supports``. If the gate
     passes and no ``llm_call`` is supplied, the raw gate result (``found``) is
     returned so the deterministic half is usable entirely offline.
     """
     gate = quote_gate(quote, doc_id, docs)
     if gate != "found":
-        return gate  # never reaches the judge — fabrications cost 0 tokens
+        return gate  # only found reaches the judge; rejections cost 0 tokens
     if llm_call is None:
         return "found"
     return judge_support(claim, quote, docs[doc_id], llm_call).verdict

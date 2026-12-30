@@ -3,7 +3,7 @@
 Checks that a quote an AI cites really appears word for word in the source document, before the answer reaches the user.
 
 **Who it's for:** developers whose chatbot or RAG system (a bot that answers from your documents) shows citations.
-**What you get:** a free, instant verdict per quote (found, not found, or quoted from the wrong document), plus an optional second check by a model of your choice.
+**What you get:** a free, instant verdict per quote (found, not found, quoted from the wrong document, or too short to be useful), plus an optional second check by a model of your choice.
 
 ## Quick start
 1. Install Python 3.9 or newer.
@@ -39,7 +39,7 @@ pip install -e ".[test]"
 ```bash
 python -c "from verbatim_citation_gate import quote_gate; d={'a':'Body weight was unchanged in both arms.'}; print(quote_gate('Body weight was unchanged in both arms.','a',d), quote_gate('Dramatic weight loss.','a',d))"
 # expected: found not_found
-pytest -q          # from a clone, after the test extra: 109 passed, 1 skipped
+pytest -q          # from a clone, after the test extra: 158 passed, 1 skipped (without optional LangChain)
 ```
 Without installing, from a clone: `PYTHONPATH=src python examples/demo.py` (PowerShell: `$env:PYTHONPATH="src"; python examples/demo.py`) prints, among other lines, `4 citations audited - 3 rejected for free, 1 reached the model` and exits 0. Without `PYTHONPATH` and without installing it exits 1 with `ModuleNotFoundError`. Both Verify commands can fail: the one-liner prints something other than `found not_found` if the gate is broken, and `pytest -q` reports failures; `pytest` needs `pip install -e ".[test]"` first (or `PYTHONPATH=src python -m pytest -q tests`).
 
@@ -51,7 +51,7 @@ pip uninstall verbatim-citation-gate
 ### Rules for the agent
 - Do not add dependencies to the gate and do not loosen the fail-closed rule.
 - Keep API keys out of the repo, out of commits and out of logs.
-- A `found` verdict only means the words exist in the document. It does not mean the claim is true.
+- A `found` verdict means a literal match meets the minimum length heuristic. It does not mean the claim is true.
 - Publishing to PyPI or bumping the version needs the human's approval.
 
 ## Details
@@ -102,7 +102,7 @@ The fix is to ask the cheaper, prior question first, deterministically — that 
 
 ```
                  ┌─────────────────────────┐
- claim + quote → │ 1. verbatim gate (free)  │ → not_found / misattributed   (rejected, 0 tokens)
+ claim + quote → │ 1. verbatim gate (free)  │ → not_found / misattributed / too_short   (rejected, 0 tokens)
    + doc id      └─────────────┬───────────┘
                                │ found
                                ▼
@@ -114,10 +114,28 @@ The fix is to ask the cheaper, prior question first, deterministically — that 
 **Stage 1 — the verbatim gate**, all of it in `src/verbatim_citation_gate/gate.py`.
 Pure `re` + substring matching over a normalized form: case, smart quotes, dashes and whitespace folded, numbers and `%` preserved (`test_normalize_preserves_numbers_and_percent` in `tests/test_gate.py`).
 It cannot be sweet-talked, and every fabrication it rejects costs zero model calls — proven by `test_audit_fabrication_never_calls_judge` in `tests/test_gate.py`.
-Frankenquotes fail because the match is contiguous, not bag-of-words, and a real quote from the wrong document is surfaced as `misattributed` rather than collapsed into `not_found` — the two need different fixes upstream (`src/verbatim_citation_gate/gate.py`).
+Frankenquotes fail because the match is contiguous, not bag-of-words, and a sufficiently long real quote from the wrong document is surfaced as `misattributed` rather than collapsed into `not_found` — the two need different fixes upstream (`src/verbatim_citation_gate/gate.py`).
+
+**Minimum evidence (#4).** After literal matching, a quote must contain at least three
+normalized whitespace-delimited tokens with a letter or digit (operators alone do not count).
+For Han, Hiragana, Katakana, Thai, Lao, Khmer and Myanmar, six script characters
+are a provisional alternative: letters plus kana prolonged sound, ideographic iteration
+marks and ideographic zero; combining marks and punctuation do not count. A matched quote below both thresholds is `too_short`,
+even if it matches only another document; an absent quote stays `not_found`.
+For example, “the” or “12%” is too short, while “we shipped it” or “grew by 12%” can pass.
+Tokens are not linguistic words: hyphens and apostrophes normalized to spaces split tokens,
+so “it's a”, “state-of-the-art” and “2026-12-27” can meet the three-token threshold.
+This is a length heuristic, not proof of relevance. Existing word boundaries can still
+reject a real fragment embedded in continuous unsegmented text; normalization and
+matching are unchanged. `span_gate` remains a literal offset verifier, not a length gate.
+`audit_citation` returns `too_short` unchanged, without invoking the judge.
+
+**Compatibility:** callers must allow only affirmative verdicts they recognize (e.g.
+`found` for the deterministic check, `supports` for the full audit). Code rejecting
+only `not_found` and `misattributed` must also reject `too_short`.
 
 **Stage 2 — the skeptical judge**, all of it in `src/verbatim_citation_gate/judge.py`.
-For quotes that *do* exist, a burden-of-proof prompt decides whether the passage actually establishes the claim. All three rules below live in that file's prompt:
+For quotes that exist and meet the minimum length, a burden-of-proof prompt decides whether the passage actually establishes the claim. All three rules below live in that file's prompt:
 
 1. **Default-refute** (`judge.py`) — the verdict starts at *unsupported*; the quote must
    earn `supports`, and ties break against the claim.
@@ -169,7 +187,7 @@ def llm_call(system, user):
 
 audit_citation("Body weight did not change.", "veltranib-rct",
                "Body weight was unchanged in both arms.", docs, llm_call=llm_call)
-# -> "supports" | "partial" | "unrelated" | "contradicts" | "not_found" | "misattributed"
+# -> "supports" | "partial" | "unrelated" | "contradicts" | "not_found" | "misattributed" | "too_short"
 ```
 
 `llm_call` is deliberately the smallest possible contract — `(system, user) → text`
@@ -184,7 +202,7 @@ citations** — the fraction of bad citations you actually catch. The gate lifts
 that recall for free on the three failure modes a judge is *worst* at
 (fabricated, franken, misattributed), because those are exactly the ones that
 look supportive. What reaches the model is only the genuinely ambiguous case:
-a real quote whose *sufficiency* is a judgment call.
+a real quote that passed the length heuristic but whose *semantic sufficiency* is a judgment call.
 
 ## Scope
 
@@ -216,7 +234,6 @@ especially [#1](https://github.com/tonydzi/verbatim-citation-gate/issues/1).
 
 | What | Why it matters | Issue |
 |---|---|---|
-| Minimum-evidence rule | a one-word quote currently returns `found` | [#4](https://github.com/tonydzi/verbatim-citation-gate/issues/4) |
 | Citations by doc id / offset | the gate presumes quote-style citations | [#9](https://github.com/tonydzi/verbatim-citation-gate/issues/9) |
 
 **Shipped from this table** — all three fixed by outside contributor [Guan Tong](https://github.com/happykawayigt),
