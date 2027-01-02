@@ -640,12 +640,19 @@ def test_audit_citation_fails_closed_on_non_string_output():
         '{"verdict":"supports","confidence":-3}',
         '{"verdict":"supports","confidence":Infinity}',
         '{"verdict":"supports","confidence":true}',
+        '{"verdict":"supports","confidence":1' + '0' * 309 + '}',
     ],
 )
 def test_judge_rejects_invalid_or_out_of_range_confidence(raw_json):
     v = judge_support("c", "q", "s", lambda system, user: raw_json)
     assert v.verdict == "supports"
     assert v.confidence == 0.0
+
+
+def test_judge_fails_closed_on_deeply_nested_json():
+    nested = '{"a":' * 100000
+    v = judge_support("c", "q", "s", lambda system, user: nested)
+    assert v == Verdict("judge output unparseable", "unrelated", 0.0)
 
 
 @pytest.mark.parametrize(

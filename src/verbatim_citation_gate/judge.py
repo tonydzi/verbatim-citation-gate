@@ -93,6 +93,8 @@ def _json_objects(text: str) -> list:
     while pos != -1:
         try:
             obj, end = decoder.raw_decode(text, pos)
+        except RecursionError:
+            return []
         except ValueError:
             pos = text.find("{", pos + 1)
             continue
@@ -141,7 +143,7 @@ def _parse_verdict(text: str) -> Verdict:
     else:
         try:
             confidence = float(raw_confidence)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             confidence = 0.0
         if not math.isfinite(confidence) or not (0.0 <= confidence <= 1.0):
             confidence = 0.0
