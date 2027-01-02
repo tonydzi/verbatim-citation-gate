@@ -18,7 +18,7 @@ Checks that a quote an AI cites really appears word for word in the source docum
 ## For AI agents
 
 ### Preconditions
-- Python 3.9 to 3.13 (git only to install from source). The gate has zero dependencies. Install from PyPI: `pip install verbatim-citation-gate` (0.3.5 on PyPI, checked 2026-12-14).
+- Python 3.9 to 3.13 (git only to install from source). The gate has zero dependencies. Install from PyPI: `pip install verbatim-citation-gate` (0.4.0 on PyPI, as of 2027-01-02).
 - The optional judge stage needs a model you already use. Ask the human which model and where its API key lives. Never invent a key.
 
 ### Install

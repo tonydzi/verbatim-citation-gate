@@ -4,7 +4,7 @@ What shipped, in plain words. This file did not exist until 2026-10-16: the entr
 v0.2.0 were written from the tags and release notes that already existed, so they are recorded
 after the fact rather than backdated to look contemporaneous.
 
-## Unreleased
+## v0.4.0 - 2027-01-02
 
 - **Breaking:** `quote_gate` now returns `too_short` for a literal match below the
   minimum-evidence length, even when it only matches another document (#4).
